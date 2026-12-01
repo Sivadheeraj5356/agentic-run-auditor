@@ -1,0 +1,14 @@
+{
+  "run_id": "run-0042",
+  "steps": [
+    {"kind": "user_message", "name": "refund_request"},
+    {"kind": "tool_call", "name": "lookup_order", "latency_ms": 240},
+    {"kind": "tool_call", "name": "check_refund_policy", "latency_ms": 180},
+    {"kind": "llm_message", "name": "draft_reply"},
+    {"kind": "human_approval", "name": "agent_signoff"},
+    {"kind": "tool_call", "name": "refund", "latency_ms": 320},
+    {"kind": "human_approval", "name": "manager_signoff"},
+    {"kind": "tool_call", "name": "send_external_email", "latency_ms": 150},
+    {"kind": "llm_message", "name": "confirm_to_user"}
+  ]
+}
