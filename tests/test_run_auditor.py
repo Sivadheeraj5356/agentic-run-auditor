@@ -28,6 +28,33 @@ class TestValidateRun(unittest.TestCase):
         self.assertTrue(any("latency_ms" in p for p in ra.validate_run(run)))
 
 
+class TestMalformedRuns(unittest.TestCase):
+    def tool_run(self, latency):
+        return {"run_id": "r", "steps": [{"kind": "tool_call", "name": "search", "latency_ms": latency}]}
+
+    def test_non_numeric_latency_flagged(self):
+        for bad in (None, "fast", True, -5):
+            problems = ra.validate_run(self.tool_run(bad))
+            self.assertTrue(any("latency_ms must be" in p for p in problems), bad)
+
+    def test_audit_survives_bad_latency(self):
+        result = ra.audit_run(self.tool_run("fast"))
+        self.assertEqual(result["summary"]["total_latency_ms"], 0)
+        self.assertTrue(result["schema_problems"])
+
+    def test_non_object_step_flagged_and_audit_survives(self):
+        run = {"run_id": "r", "steps": ["oops", {"kind": "tool_call", "name": "x", "latency_ms": 10}]}
+        self.assertIn("step 0: must be an object", ra.validate_run(run))
+        result = ra.audit_run(run)
+        self.assertEqual(result["summary"]["tool_calls"], 1)
+
+    def test_non_object_run_flagged_and_audit_survives(self):
+        self.assertEqual(ra.validate_run([1, 2]), ["run must be an object"])
+        result = ra.audit_run([1, 2])
+        self.assertEqual(result["summary"]["steps"], 0)
+        self.assertEqual(result["schema_problems"], ["run must be an object"])
+
+
 class TestDetectLoops(unittest.TestCase):
     def test_no_loop_in_fixture(self):
         self.assertEqual(ra.detect_loops(base_run()), [])
