@@ -15,8 +15,20 @@ def load_run(path):
         return json.load(fh)
 
 
+def _valid_latency(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
+
+def _steps(run):
+    if not isinstance(run, dict) or not isinstance(run.get("steps"), list):
+        return []
+    return [step for step in run["steps"] if isinstance(step, dict)]
+
+
 def validate_run(run):
     """Schema problems in a single agent run; empty list means well-formed."""
+    if not isinstance(run, dict):
+        return ["run must be an object"]
     problems = []
     if "run_id" not in run:
         problems.append("missing run_id")
@@ -25,11 +37,17 @@ def validate_run(run):
         problems.append("run must contain a non-empty steps list")
         return problems
     for i, step in enumerate(steps):
+        if not isinstance(step, dict):
+            problems.append("step %d: must be an object" % i)
+            continue
         for field in ("kind", "name"):
             if field not in step:
                 problems.append("step %d: missing %s" % (i, field))
-        if step.get("kind") == "tool_call" and "latency_ms" not in step:
-            problems.append("step %d: tool_call missing latency_ms" % i)
+        if step.get("kind") == "tool_call":
+            if "latency_ms" not in step:
+                problems.append("step %d: tool_call missing latency_ms" % i)
+            elif not _valid_latency(step["latency_ms"]):
+                problems.append("step %d: latency_ms must be a non-negative number" % i)
     return problems
 
 
@@ -37,7 +55,7 @@ def detect_loops(run, max_repeats=3):
     """Tool calls repeated more than max_repeats times in a row: agent is stuck."""
     loops = []
     prev, count = None, 0
-    for step in run.get("steps", []):
+    for step in _steps(run):
         name = step.get("name") if step.get("kind") == "tool_call" else None
         if name is not None and name == prev:
             count += 1
@@ -52,7 +70,7 @@ def approval_gate_report(run):
     """Sensitive tool calls and whether a human_approval step preceded them."""
     violations = []
     approved = False
-    for step in run.get("steps", []):
+    for step in _steps(run):
         if step.get("kind") == "human_approval":
             approved = True
         elif step.get("kind") == "tool_call" and step.get("name") in SENSITIVE_ACTIONS:
@@ -64,11 +82,11 @@ def approval_gate_report(run):
 
 def run_summary(run):
     """Latency and call-count rollup for one run."""
-    steps = run.get("steps", [])
+    steps = _steps(run)
     tool_calls = [s for s in steps if s.get("kind") == "tool_call"]
-    total_latency = sum(s.get("latency_ms", 0) for s in tool_calls)
+    total_latency = sum(s["latency_ms"] for s in tool_calls if _valid_latency(s.get("latency_ms")))
     return {
-        "run_id": run.get("run_id"),
+        "run_id": run.get("run_id") if isinstance(run, dict) else None,
         "steps": len(steps),
         "tool_calls": len(tool_calls),
         "total_latency_ms": total_latency,
